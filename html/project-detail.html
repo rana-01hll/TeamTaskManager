@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>TaskFlow – Project Detail</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="flex bg-gray-50 min-h-screen">
+  <div id="app"></div>
+
+  <!-- Task Modal -->
+  <div id="modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between p-6 border-b border-gray-100">
+        <h2 id="modalTitle" class="text-xl font-bold text-gray-900">New Task</h2>
+        <button onclick="closeModal()" class="p-2 rounded-xl text-gray-400 hover:bg-gray-100">✕</button>
+      </div>
+      <form id="taskForm" class="p-6 space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Task Title *</label>
+          <input id="f_title" required class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+          <textarea id="f_desc" rows="3" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+            <select id="f_status" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="todo">To Do</option>
+              <option value="in-progress">In Progress</option>
+              <option value="completed">Completed</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+            <select id="f_priority" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Assign To</label>
+            <select id="f_assign" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="">Unassigned</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+            <input id="f_due" type="date" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+          </div>
+        </div>
+        <div class="flex gap-3 pt-2">
+          <button type="button" onclick="closeModal()" class="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+          <button type="submit" id="saveBtn" class="flex-1 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700">Create Task</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    requireAuth();
+    const id = new URLSearchParams(location.search).get('id');
+    if (!id) window.location.href = 'projects.html';
+    let project = null, tasks = [], users = [], editingTaskId = null;
+
+    async function load() {
+      try {
+        const [pr, tr, ur] = await Promise.all([
+          api.get(`/projects/${id}`),
+          api.get(`/tasks?project=${id}`),
+          api.get('/users'),
+        ]);
+        project = pr.project; tasks = tr.tasks; users = ur.users;
+        renderPage();
+      } catch(e) { toast(e.message, 'error'); }
+    }
+
+    function renderPage() {
+      const completed = tasks.filter(t => t.status === 'completed').length;
+      const pct = tasks.length > 0 ? Math.round(completed / tasks.length * 100) : 0;
+
+      document.getElementById('app').innerHTML = sidebar() + `
+        <main class="p-6 max-w-7xl mx-auto space-y-6">
+          <div class="flex items-center gap-2 text-sm text-gray-500">
+            <a href="projects.html" class="hover:text-indigo-600">Projects</a>
+            <span>/</span>
+            <span class="text-gray-900 font-medium">${project.name}</span>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-gray-100 p-6">
+            <div class="flex items-start gap-4">
+              <div class="w-12 h-12 rounded-2xl flex-shrink-0" style="background-color:${project.color}"></div>
+              <div class="flex-1">
+                <div class="flex items-center gap-3 flex-wrap">
+                  <h1 class="text-2xl font-bold text-gray-900">${project.name}</h1>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 capitalize">${project.status}</span>
+                </div>
+                ${project.description ? `<p class="text-gray-500 text-sm mt-1">${project.description}</p>` : ''}
+                <div class="flex items-center gap-6 mt-3 text-sm text-gray-500">
+                  <span>Owner: <strong class="text-gray-900">${project.owner?.name}</strong></span>
+                  ${project.dueDate ? `<span class="${isOverdue(project.dueDate) ? 'text-red-500 font-medium' : ''}">Due: ${formatDate(project.dueDate)}</span>` : ''}
+                  <span>${tasks.length} task${tasks.length !== 1 ? 's' : ''}</span>
+                </div>
+              </div>
+            </div>
+            ${tasks.length > 0 ? `
+            <div class="mt-5">
+              <div class="flex justify-between text-sm mb-1.5">
+                <span class="text-gray-500">${completed} of ${tasks.length} completed</span>
+                <span class="font-semibold text-gray-900">${pct}%</span>
+              </div>
+              <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                <div class="h-full rounded-full transition-all" style="width:${pct}%;background-color:${project.color}"></div>
+              </div>
+            </div>` : ''}
+            ${project.members?.length > 0 ? `
+            <div class="mt-4 flex items-center gap-3">
+              <span class="text-sm text-gray-500">Team:</span>
+              <div class="flex -space-x-2">
+                ${project.members.map(m => `
+                  <div class="w-8 h-8 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold"
+                    style="background-color:${stringToColor(m.name)}" title="${m.name}">${getInitials(m.name)}</div>`).join('')}
+              </div>
+            </div>` : ''}
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="font-semibold text-gray-900 text-lg">Tasks</h2>
+              ${isAdmin() ? `<button onclick="openCreate()" class="flex items-center gap-2 px-3 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700">+ Add Task</button>` : ''}
+            </div>
+            ${tasks.length === 0 ? `<div class="bg-white rounded-2xl border border-gray-100 p-12 text-center"><p class="text-gray-400 text-sm">No tasks yet</p></div>` :
+              `<div class="space-y-2">
+                ${tasks.map(t => {
+                  const overdue = isOverdue(t.dueDate) && t.status !== 'completed';
+                  return `
+                  <div class="bg-white rounded-2xl border border-gray-100 p-4 flex items-center gap-4 hover:shadow-sm transition-shadow">
+                    <div class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${t.status === 'completed' ? 'bg-emerald-500' : t.status === 'in-progress' ? 'bg-blue-500' : 'bg-gray-400'}"></div>
+                    <div class="flex-1 min-w-0">
+                      <p class="font-medium text-sm ${t.status === 'completed' ? 'line-through text-gray-400' : 'text-gray-900'}">${t.title}</p>
+                      ${t.description ? `<p class="text-xs text-gray-400 truncate mt-0.5">${t.description}</p>` : ''}
+                    </div>
+                    <div class="hidden sm:flex items-center gap-3 flex-shrink-0">
+                      <span class="text-xs px-2 py-0.5 rounded-full ${priorityColors[t.priority]}">${t.priority}</span>
+                      ${t.dueDate ? `<span class="text-xs ${overdue ? 'text-red-500 font-medium' : 'text-gray-400'}">${formatDate(t.dueDate)}${overdue ? ' ⚠' : ''}</span>` : ''}
+                      ${t.assignedTo ? `<div class="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                        style="background-color:${stringToColor(t.assignedTo.name)}" title="${t.assignedTo.name}">${getInitials(t.assignedTo.name)}</div>` : ''}
+                    </div>
+                    ${isAdmin() ? `
+                    <div class="flex gap-1">
+                      <button onclick="openEdit('${t._id}')" class="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50">✏️</button>
+                      <button onclick="deleteTask('${t._id}')" class="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50">🗑️</button>
+                    </div>` : ''}
+                  </div>`}).join('')}
+              </div>`}
+          </div>
+        </main>
+      </div>`;
+    }
+
+    function openCreate() {
+      editingTaskId = null;
+      document.getElementById('modalTitle').textContent = 'New Task';
+      document.getElementById('saveBtn').textContent = 'Create Task';
+      document.getElementById('f_title').value = '';
+      document.getElementById('f_desc').value = '';
+      document.getElementById('f_status').value = 'todo';
+      document.getElementById('f_priority').value = 'medium';
+      document.getElementById('f_due').value = '';
+      document.getElementById('f_assign').innerHTML = `<option value="">Unassigned</option>` +
+        users.map(u => `<option value="${u._id}">${u.name}</option>`).join('');
+      document.getElementById('modal').classList.remove('hidden');
+    }
+
+    function openEdit(tid) {
+      const t = tasks.find(x => x._id === tid);
+      if (!t) return;
+      editingTaskId = tid;
+      document.getElementById('modalTitle').textContent = 'Edit Task';
+      document.getElementById('saveBtn').textContent = 'Update Task';
+      document.getElementById('f_title').value = t.title;
+      document.getElementById('f_desc').value = t.description || '';
+      document.getElementById('f_status').value = t.status;
+      document.getElementById('f_priority').value = t.priority;
+      document.getElementById('f_due').value = t.dueDate ? t.dueDate.slice(0, 10) : '';
+      const selUser = t.assignedTo?._id || t.assignedTo || '';
+      document.getElementById('f_assign').innerHTML = `<option value="">Unassigned</option>` +
+        users.map(u => `<option value="${u._id}" ${selUser === u._id ? 'selected' : ''}>${u.name}</option>`).join('');
+      document.getElementById('modal').classList.remove('hidden');
+    }
+
+    function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+    document.getElementById('taskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('saveBtn');
+      btn.textContent = 'Saving...'; btn.disabled = true;
+      const body = {
+        title: document.getElementById('f_title').value,
+        description: document.getElementById('f_desc').value,
+        project: id,
+        status: document.getElementById('f_status').value,
+        priority: document.getElementById('f_priority').value,
+        assignedTo: document.getElementById('f_assign').value || null,
+        dueDate: document.getElementById('f_due').value || null,
+      };
+      try {
+        if (editingTaskId) { await api.put(`/tasks/${editingTaskId}`, body); toast('Task updated'); }
+        else { await api.post('/tasks', body); toast('Task created'); }
+        closeModal(); load();
+      } catch(err) { toast(err.message, 'error'); }
+      btn.disabled = false;
+    });
+
+    async function deleteTask(tid) {
+      if (!confirm('Delete this task?')) return;
+      try { await api.delete(`/tasks/${tid}`); toast('Task deleted'); load(); }
+      catch(e) { toast(e.message, 'error'); }
+    }
+
+    load();
+  </script>
+</body>
+</html>

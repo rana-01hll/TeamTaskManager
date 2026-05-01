@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>TaskFlow – Projects</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="flex bg-gray-50 min-h-screen">
+  <div id="app"></div>
+
+  <!-- Modal -->
+  <div id="modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between p-6 border-b border-gray-100">
+        <h2 id="modalTitle" class="text-xl font-bold text-gray-900">New Project</h2>
+        <button onclick="closeModal()" class="p-2 rounded-xl text-gray-400 hover:bg-gray-100">✕</button>
+      </div>
+      <form id="projectForm" class="p-6 space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Project Name *</label>
+          <input id="f_name" required class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="e.g. Website Redesign"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+          <textarea id="f_desc" rows="3" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none" placeholder="What is this project about?"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+            <select id="f_status" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="active">Active</option>
+              <option value="on-hold">On Hold</option>
+              <option value="completed">Completed</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+            <select id="f_priority" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+          <input id="f_due" type="date" class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">Team Members</label>
+          <div id="membersList" class="space-y-1 max-h-40 overflow-y-auto border border-gray-200 rounded-xl p-2"></div>
+        </div>
+        <div class="flex gap-3 pt-2">
+          <button type="button" onclick="closeModal()" class="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+          <button type="submit" id="saveBtn" class="flex-1 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700">Create Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    requireAuth();
+    let projects = [], users = [], editingId = null;
+
+    async function load() {
+      try {
+        const [pr, ur] = await Promise.all([api.get('/projects'), api.get('/users')]);
+        projects = pr.projects; users = ur.users;
+        renderPage();
+      } catch(e) { toast(e.message, 'error'); }
+    }
+
+    function renderPage() {
+      document.getElementById('app').innerHTML = sidebar() + `
+        <main class="p-6 max-w-7xl mx-auto space-y-6">
+          <div class="flex items-center justify-between">
+            <div>
+              <h1 class="text-2xl font-bold text-gray-900">Projects</h1>
+              <p class="text-gray-500 text-sm mt-1">${projects.length} project${projects.length !== 1 ? 's' : ''}</p>
+            </div>
+            ${isAdmin() ? `<button onclick="openCreate()" class="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700">+ New Project</button>` : ''}
+          </div>
+          ${projects.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-gray-100 p-16 text-center">
+              <p class="text-gray-400">No projects yet${isAdmin() ? '. Create your first project!' : ''}</p>
+            </div>` : `
+          <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${projects.map(p => {
+              const pct = p.totalTasks > 0 ? Math.round((p.taskCounts?.completed || 0) / p.totalTasks * 100) : 0;
+              return `
+              <div class="bg-white rounded-2xl border border-gray-100 overflow-hidden hover:shadow-md transition-shadow">
+                <div class="h-1.5" style="background-color:${p.color}"></div>
+                <div class="p-5">
+                  <div class="flex items-start justify-between gap-2 mb-2">
+                    <a href="project-detail.html?id=${p._id}" class="font-semibold text-gray-900 hover:text-indigo-600 transition-colors">${p.name}</a>
+                    <span class="text-xs px-2 py-0.5 rounded-full ${p.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}">${p.status}</span>
+                  </div>
+                  <p class="text-sm text-gray-500 line-clamp-2 mb-3">${p.description || 'No description'}</p>
+                  ${p.totalTasks > 0 ? `
+                    <div class="mb-3">
+                      <div class="flex justify-between text-xs text-gray-500 mb-1">
+                        <span>${p.taskCounts?.completed || 0}/${p.totalTasks} tasks</span>
+                        <span>${pct}%</span>
+                      </div>
+                      <div class="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                        <div class="h-full rounded-full" style="width:${pct}%;background-color:${p.color}"></div>
+                      </div>
+                    </div>` : ''}
+                  <div class="flex items-center justify-between pt-3 border-t border-gray-100">
+                    <div class="flex -space-x-2">
+                      ${(p.members || []).slice(0, 4).map(m => `
+                        <div class="w-7 h-7 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold"
+                          style="background-color:${stringToColor(m.name)}" title="${m.name}">${getInitials(m.name)}</div>`).join('')}
+                    </div>
+                    ${isAdmin() ? `
+                    <div class="flex gap-1">
+                      <button onclick="openEdit('${p._id}')" class="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">✏️</button>
+                      <button onclick="deleteProject('${p._id}')" class="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors">🗑️</button>
+                    </div>` : ''}
+                  </div>
+                </div>
+              </div>`}).join('')}
+          </div>`}
+        </main>
+      </div>`;
+    }
+
+    function openCreate() {
+      editingId = null;
+      document.getElementById('modalTitle').textContent = 'New Project';
+      document.getElementById('saveBtn').textContent = 'Create Project';
+      document.getElementById('f_name').value = '';
+      document.getElementById('f_desc').value = '';
+      document.getElementById('f_status').value = 'active';
+      document.getElementById('f_priority').value = 'medium';
+      document.getElementById('f_due').value = '';
+      renderMembers([]);
+      document.getElementById('modal').classList.remove('hidden');
+    }
+
+    function openEdit(id) {
+      const p = projects.find(x => x._id === id);
+      if (!p) return;
+      editingId = id;
+      document.getElementById('modalTitle').textContent = 'Edit Project';
+      document.getElementById('saveBtn').textContent = 'Update Project';
+      document.getElementById('f_name').value = p.name;
+      document.getElementById('f_desc').value = p.description || '';
+      document.getElementById('f_status').value = p.status;
+      document.getElementById('f_priority').value = p.priority;
+      document.getElementById('f_due').value = p.dueDate ? p.dueDate.slice(0, 10) : '';
+      renderMembers(p.members?.map(m => m._id || m) || []);
+      document.getElementById('modal').classList.remove('hidden');
+    }
+
+    function renderMembers(selected) {
+      document.getElementById('membersList').innerHTML = users.map(u => `
+        <label class="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 cursor-pointer">
+          <input type="checkbox" value="${u._id}" ${selected.includes(u._id) ? 'checked' : ''} class="member-cb w-4 h-4 text-indigo-600 rounded"/>
+          <div class="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
+            style="background-color:${stringToColor(u.name)}">${getInitials(u.name)}</div>
+          <div>
+            <p class="text-sm font-medium text-gray-900">${u.name}</p>
+            <p class="text-xs text-gray-400 capitalize">${u.role}</p>
+          </div>
+        </label>`).join('');
+    }
+
+    function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+    document.getElementById('projectForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('saveBtn');
+      btn.textContent = 'Saving...'; btn.disabled = true;
+      const members = [...document.querySelectorAll('.member-cb:checked')].map(c => c.value);
+      const body = {
+        name: document.getElementById('f_name').value,
+        description: document.getElementById('f_desc').value,
+        status: document.getElementById('f_status').value,
+        priority: document.getElementById('f_priority').value,
+        dueDate: document.getElementById('f_due').value || null,
+        members,
+      };
+      try {
+        if (editingId) { await api.put(`/projects/${editingId}`, body); toast('Project updated'); }
+        else { await api.post('/projects', body); toast('Project created'); }
+        closeModal(); load();
+      } catch(err) { toast(err.message, 'error'); }
+      btn.disabled = false;
+    });
+
+    async function deleteProject(id) {
+      if (!confirm('Delete this project and all its tasks?')) return;
+      try { await api.delete(`/projects/${id}`); toast('Project deleted'); load(); }
+      catch(e) { toast(e.message, 'error'); }
+    }
+
+    load();
+  </script>
+</body>
+</html>

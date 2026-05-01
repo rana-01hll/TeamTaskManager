@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>TaskFlow – Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="flex bg-gray-50 min-h-screen">
+  <div id="app"></div>
+
+  <script src="js/api.js"></script>
+  <script>
+    requireAuth();
+    const user = getUser();
+
+    async function render() {
+      let stats = {}, tasksPerUser = [], recentCompleted = [];
+      try {
+        const d = await api.get('/tasks/stats');
+        stats = d.stats; tasksPerUser = d.tasksPerUser; recentCompleted = d.recentCompleted;
+      } catch(e) {}
+
+      document.getElementById('app').innerHTML = sidebar() + `
+        <main class="p-6 max-w-7xl mx-auto space-y-6">
+          <div>
+            <h1 class="text-2xl font-bold text-gray-900">Good morning, ${user?.name?.split(' ')[0]} 👋</h1>
+            <p class="text-gray-500 text-sm mt-1">Here's what's happening across your projects</p>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            ${[
+              { label: 'Total Tasks', value: stats.totalTasks ?? 0, sub: `${stats.totalProjects ?? 0} projects`, bg: 'bg-indigo-50', color: 'text-indigo-600' },
+              { label: 'Completed', value: stats.completedTasks ?? 0, sub: `${stats.completionRate ?? 0}% rate`, bg: 'bg-emerald-50', color: 'text-emerald-600' },
+              { label: 'In Progress', value: stats.inProgressTasks ?? 0, sub: 'Active work', bg: 'bg-blue-50', color: 'text-blue-600' },
+              { label: 'Overdue', value: stats.overdueTasks ?? 0, sub: 'Needs attention', bg: 'bg-red-50', color: 'text-red-500' },
+            ].map(s => `
+              <div class="bg-white rounded-2xl border border-gray-100 p-6">
+                <p class="text-sm text-gray-500 font-medium">${s.label}</p>
+                <p class="text-3xl font-bold text-gray-900 mt-1">${s.value}</p>
+                <p class="text-xs text-gray-400 mt-1">${s.sub}</p>
+              </div>`).join('')}
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl border border-gray-100 p-6">
+              <h2 class="font-semibold text-gray-900 mb-4">Tasks per Member</h2>
+              ${tasksPerUser.length === 0 ? '<p class="text-gray-400 text-sm text-center py-8">No data yet</p>' :
+                tasksPerUser.map(u => `
+                  <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
+                      style="background-color:${stringToColor(u.name)}">${getInitials(u.name)}</div>
+                    <div class="flex-1">
+                      <div class="flex justify-between text-sm mb-1">
+                        <span class="font-medium text-gray-700">${u.name}</span>
+                        <span class="text-gray-400">${u.completed}/${u.total}</span>
+                      </div>
+                      <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                        <div class="h-full bg-indigo-500 rounded-full" style="width:${u.total > 0 ? Math.round(u.completed/u.total*100) : 0}%"></div>
+                      </div>
+                    </div>
+                  </div>`).join('')}
+            </div>
+
+            <div class="bg-white rounded-2xl border border-gray-100 p-6">
+              <div class="flex items-center justify-between mb-4">
+                <h2 class="font-semibold text-gray-900">Recently Completed</h2>
+                <a href="tasks.html" class="text-sm text-indigo-600 hover:underline">View all →</a>
+              </div>
+              ${recentCompleted.length === 0 ? '<p class="text-gray-400 text-sm text-center py-8">No completed tasks yet</p>' :
+                recentCompleted.map(t => `
+                  <div class="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50">
+                    <div class="w-2 h-2 rounded-full flex-shrink-0" style="background-color:${t.project?.color || '#6366f1'}"></div>
+                    <div class="flex-1 min-w-0">
+                      <p class="text-sm font-medium text-gray-900 truncate">${t.title}</p>
+                      <p class="text-xs text-gray-400">${t.project?.name || ''} · ${t.assignedTo?.name || 'Unassigned'}</p>
+                    </div>
+                  </div>`).join('')}
+            </div>
+          </div>
+        </main>
+      </div>`;
+    }
+
+    render();
+  </script>
+</body>
+</html>
